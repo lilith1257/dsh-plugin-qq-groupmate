@@ -1,12 +1,13 @@
 {
   "name": "dsh-plugin-qq-groupmate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "让 AI 以群友身份接入 QQ 群：OneBot 11 接入、角色卡、独立模型切换、设置页可视化配置",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
   "files": [
@@ -27,7 +28,9 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
       ]
     }
   },
@@ -46,10 +49,34 @@
     "chatbot"
   ],
   "license": "MIT",
+  "engines": {
+    "dsh": ">=0.4.0-rc.2 <0.5.0-0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-llm": "*",
-    "@deepseek-ai/dsh-settings": "*",
-    "@deepseek-ai/schemastery": "*"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-rc.2 <0.5.0-0",
+    "@deepseek-ai/dsh-settings": ">=0.4.0-rc.2 <0.5.0-0",
+    "@deepseek-ai/schemastery": "~3.21.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-app-boot": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-client-store": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-commands": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-config-editor": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-settings": "0.4.0-rc.2",
+    "@deepseek-ai/schemastery": "3.21.0",
+    "immer": "^10.1.1",
+    "jsdom": "^27.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "yaml": "^2.9.1",
+    "zustand": "~4.5.7"
   }
 }

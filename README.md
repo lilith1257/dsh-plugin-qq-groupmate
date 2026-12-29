@@ -4,7 +4,15 @@
 
 让 DeepSeek Harness 里的 AI 以**普通群友**的身份住进 QQ 群。
 
-通过 OneBot 11 接协议端，用角色卡定义人设，每个群可以独立切换角色与模型；所有配置都在 dsh 设置页的插件卡片里改，改完即时生效，不用重启。
+通过 OneBot 11 接协议端，用角色卡定义人设。每个群可以独立切换角色与模型，在 dsh 的「插件」页面修改配置后即时生效。
+
+## 版本与升级
+
+插件 **0.3.0** 已用 [DeepSeek Harness v0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2) 测试。安装范围为 `>=0.4.0-rc.2 <0.5.0-0`。其他版本尚未实测。
+
+- 配置仍使用 `qq-groupmate` 条目。启动时读取当前 profile 的配置，在插件页保存的修改写入该 profile 的 `cordis.patch.yml`。升级前建议备份 profile 和数据目录。
+- 仍使用老版设置接口的用户可固定到 [插件 0.2.0 的提交](https://github.com/lilith1257/dsh-plugin-qq-groupmate/commit/fd3d91e4cd964863e3daf9291b466dfd397319b7)，安装时在 GitHub 地址末尾加上 `#fd3d91e4cd964863e3daf9291b466dfd397319b7`。
+- 首次打开插件页时核对模型、端口和协议端启动方式。旧版 `settings.yaml` 的导入由 DSH 处理。若先前已导入但当时插件没有加载，请从备份核对并补齐配置。
 
 ## 功能
 
@@ -28,7 +36,7 @@
 dsh plugin --profile web add github:lilith1257/dsh-plugin-qq-groupmate
 ```
 
-装完这个包装声明了 `dsh.bundle`，dsh 会把它自动并进 profile 的组合层，**不需要手改 cordis.patch.yml**。重启 dsh 生效。
+这个包声明了 `dsh.bundle`，dsh 会自动把它加入 profile。安装完成后重启 dsh。
 
 更新 / 卸载：
 
@@ -47,13 +55,15 @@ dsh plugin --profile web remove dsh-plugin-qq-groupmate
 ws://127.0.0.1:3001
 ```
 
-如果要走**正向 WS**（插件主动连协议端），在设置页把 `mode` 改成 `forward`，并填协议端的 WS 地址。
+如果要走**正向 WS**（插件主动连协议端），先填协议端的 WS 地址，再把 `mode` 改成 `forward`。选 `auto` 时，有地址就用正向，留空则用反向。
 
 两边都能配 `accessToken`，填一致即可；留空表示不校验。
 
 ## 配置
 
-设置页 →「插件」→ QQ 群友。几个常改的：
+打开「插件」→「已安装」→「dsh-plugin-qq-groupmate」→「设置」，展开「QQ 群友」。运行状态仅供所有者查看，页面打开时每 5 秒刷新一次。连接状态和群聊统计不会写入 profile。
+
+OneBot 令牌、自定义服务商的 API Key 和额外请求头、联网密钥、生图密钥都只写不回显。留空保留原值，点「清除」才会写入空值。请妥善保管本地配置和备份。
 
 | 配置 | 说明 |
 | --- | --- |
@@ -151,6 +161,15 @@ cordis.patch.yml  组合包补丁（默认配置）
 ```
 
 这个仓库发布的是**运行时产物**，`lib/*.js` 就是实际跑的代码，不是压缩过的 bundle，可以直接读、直接改。
+
+## 本地验证
+
+在源码目录运行以下命令。测试使用 Node.js 24.22.3、DSH 官方 rc.2 包、临时 profile、本机 WebSocket 和模拟模型。设置页在 jsdom 中加载 DSH 的实际 UI 组件。测试不会登录 QQ 或请求真实模型。
+
+```bash
+npm install --ignore-scripts
+npm test
+```
 
 ## 许可
 

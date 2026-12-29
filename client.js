@@ -1,13 +1,12 @@
 /**
- * qq-groupmate 的浏览器半：在「设置 → 插件」里渲染一张配置卡片。
+ * qq-groupmate 的浏览器半：在插件详情页渲染配置卡片。
  *
  * 这份文件是手写的客户端产物，格式与 dsh 客户端模块系统一致：
  *   window.__ModuleLoader__.load({ id, factory })
  * 工厂里只能 require 平台基线模块（react / react/jsx-runtime /
  * @deepseek-ai/dsh-client-ui-primitives 等），不能引用其它插件的组件。
  *
- * 与 Host 半的配对键是设置命名空间 "qq-groupmate"；运行状态读
- * "qq-groupmate-status"（由 Host 半写入，这里只读）。
+ * 配置使用 Loader 行 id "qq-groupmate"，运行状态通过只读 RPC 获取。
  *
  * 视觉：卡片样式注入一次 <style>，只用 --dsw-alias-* 设计令牌（跟随主题明暗），
  * 控件尺寸照内置设置页（34px 高、13px 字号、0.5px 描边），状态点用原生 StateDot。
@@ -26,14 +25,13 @@ window.__ModuleLoader__.load({
 		const Switch = primitives.Switch;
 		const StateDot = primitives.StateDot;
 		const Tag = primitives.Tag;
-		const IconChevronDownOutline14 = primitives.IconChevronDownOutline14;
+		const ChevronDown = primitives.IconChevronDownOutlineRegular;
 
 		const h = React.createElement;
 
 		/** 设置命名空间（必须与 Host 半一致）。 */
 		const NS = "qq-groupmate";
-		/** 运行状态命名空间。 */
-		const STATUS_NS = "qq-groupmate-status";
+		const STATUS_CHANNEL = "/qq-groupmate";
 
 		// ── 卡片样式：只用 --dsw-alias-* 令牌，类名统一 qgm- 前缀 ─────────────
 		const CARD_CSS = [
@@ -133,7 +131,7 @@ window.__ModuleLoader__.load({
 		}
 
 		function writePath(scope, path, value) {
-			return scope.mutate([{ op: "set", path: path, value: value }]);
+			return value === undefined ? clearPath(scope, path) : scope.mutate([{ op: "set", path, value }]);
 		}
 
 		function clearPath(scope, path) {
@@ -172,7 +170,7 @@ window.__ModuleLoader__.load({
 			};
 			return h("input", {
 				className: "qgm-input",
-				type: props.secret ? "password" : "text",
+				type: "text",
 				value: draft,
 				list: props.list,
 				placeholder: props.placeholder,
@@ -181,6 +179,24 @@ window.__ModuleLoader__.load({
 				onBlur: commit,
 				onKeyDown: (event) => { if (event.key === "Enter") event.currentTarget.blur(); },
 			});
+		}
+
+		/** 只写密钥，留空不改；提交后立即清掉输入框内容。 */
+		function SecretField({ disabled, onCommit, placeholder = "留空不改", label }) {
+			return h("div", { className: "qgm-inline" },
+				h("input", {
+					className: "qgm-input", type: "password", autoComplete: "new-password",
+					"aria-label": label, placeholder, disabled,
+					onBlur: (event) => {
+						const value = event.currentTarget.value.trim();
+						event.currentTarget.value = "";
+						if (value) onCommit(value);
+					},
+					onKeyDown: (event) => { if (event.key === "Enter") event.currentTarget.blur(); },
+				}),
+				h("button", { type: "button", className: "qgm-reset", disabled,
+					"aria-label": "清除" + label, onClick: () => onCommit("") }, "清除"),
+			);
 		}
 
 		/** 多行文本：提示词这类内容长、要换行的字段用它。 */
@@ -327,11 +343,8 @@ window.__ModuleLoader__.load({
 		 */
 		function ApiProvidersField(props) {
 			const list = Array.isArray(props.value) ? props.value : [];
-			const patch = (index, key, next) => {
-				props.onCommit(list.map((item, i) => i === index ? Object.assign({}, item, { [key]: next }) : item));
-			};
-			const headersText = (headers) => Object.entries(headers && typeof headers === "object" ? headers : {})
-				.map(([key, value]) => key + "=" + String(value)).join(";");
+			// Host 不会回传密钥。按索引修改单一字段，避免覆盖同一行或其他行已保存的凭据。
+			const patch = (index, key, next) => props.set(["apiProviders", String(index), key])(next);
 			const parseHeaders = (text) => {
 				const result = {};
 				String(text || "").split(/[;；\n]+/u).forEach(part => {
@@ -357,7 +370,7 @@ window.__ModuleLoader__.load({
 					h("div", { className: "qgm-spacer" }),
 					h(Button, {
 						variant: "ghost", size: "sm", disabled: props.disabled,
-						onClick: () => { props.onCommit(list.filter((_, i) => i !== index)); },
+						onClick: props.reset(["apiProviders", String(index)]),
 					}, "删除"),
 				),
 				h("div", { className: "qgm-item-fields" },
@@ -365,12 +378,12 @@ window.__ModuleLoader__.load({
 						value: item.baseUrl, disabled: props.disabled, placeholder: "https://api.openai.com/v1",
 						onCommit: (next) => { patch(index, "baseUrl", next.trim()); },
 					})),
-					h("div", { className: "qgm-mini qgm-w170" }, h("span", { className: "qgm-mini-label" }, "API Key"), h(TextField, {
-						value: item.apiKey, disabled: props.disabled, secret: true, placeholder: "API Key",
-						onCommit: (next) => { patch(index, "apiKey", next.trim()); },
+					h("div", { className: "qgm-mini qgm-w170" }, h("span", { className: "qgm-mini-label" }, "API Key"), h(SecretField, {
+						label: "API Key", disabled: props.disabled,
+						onCommit: (next) => { patch(index, "apiKey", next); },
 					})),
-					h("div", { className: "qgm-mini qgm-w150" }, h("span", { className: "qgm-mini-label" }, "额外头"), h(TextField, {
-						value: headersText(item.headers), disabled: props.disabled, placeholder: "k=v;k2=v2",
+					h("div", { className: "qgm-mini qgm-w150" }, h("span", { className: "qgm-mini-label" }, "额外头"), h(SecretField, {
+						label: "额外头", disabled: props.disabled, placeholder: "k=v;k2=v2",
 						onCommit: (next) => { patch(index, "headers", parseHeaders(next)); },
 					})),
 				),
@@ -384,7 +397,7 @@ window.__ModuleLoader__.load({
 				h("div", { className: "qgm-actions" },
 					h(Button, {
 						variant: "outline", size: "sm", disabled: props.disabled,
-						onClick: () => { props.onCommit(list.concat([{ id: "", protocol: "openai", baseUrl: "", apiKey: "" }])); },
+						onClick: () => props.set(["apiProviders", String(list.length)])({ id: "", protocol: "openai", baseUrl: "" }),
 					}, "添加服务商"),
 				),
 			);
@@ -427,7 +440,7 @@ window.__ModuleLoader__.load({
 			);
 		}
 
-		/** 协议端进程状态 + 启停按钮：读 Host 写进 qq-groupmate-status 的 protocolSide。 */
+		/** 协议端进程状态与启停按钮。 */
 		function ProtocolSideStatus(props) {
 			const live = props.live || {};
 			const mode = props.mode || live.mode || "local";
@@ -692,16 +705,45 @@ window.__ModuleLoader__.load({
 			)));
 		}
 
+		/** 只在详情页挂载时读取状态。每次等上次请求结束再调度，离开页面时取消。 */
+		function useStatus(connection, revision) {
+			const [status, setStatus] = React.useState({});
+			React.useEffect(() => {
+				const controller = new AbortController();
+				let timer;
+				async function refresh() {
+					try {
+						const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+						const result = await connection.rpc.call(STATUS_CHANNEL, "status", null, signal);
+						if (controller.signal.aborted) return;
+						if (result.ok) setStatus(result.value);
+						else setStatus({ state: "idle", detail: result.error.message });
+					} catch (error) {
+						if (controller.signal.aborted) return;
+						setStatus({ state: "idle", detail: "读取状态失败：" + String(error) });
+					}
+					timer = setTimeout(refresh, 5000);
+				}
+				void refresh();
+				return () => { controller.abort(); clearTimeout(timer); };
+			}, [connection, revision]);
+			return status;
+		}
+
 		/** 卡片主体。 */
 		function QqGroupmateCard(props) {
-			const scope = props.scope;
-			const statusScope = props.statusScope;
-			const subscribeScope = React.useCallback((listener) => scope.subscribe(listener), [scope]);
-			const readScope = React.useCallback(() => scope.getSnapshot(), [scope]);
+			const form = props.form;
+			const subscribeScope = React.useCallback((listener) => form.subscribe(listener), [form]);
+			const readScope = React.useCallback(() => form.getSnapshot(), [form]);
 			const snapshot = React.useSyncExternalStore(subscribeScope, readScope, readScope);
-			const subscribeStatus = React.useCallback((listener) => statusScope.subscribe(listener), [statusScope]);
-			const readStatus = React.useCallback(() => statusScope.getSnapshot(), [statusScope]);
-			const statusSnapshot = React.useSyncExternalStore(subscribeStatus, readStatus, readStatus);
+			const live = useStatus(props.connection, snapshot.revision);
+			const scope = {
+				async mutate(ops) {
+					if (!await form.mutate(ops, snapshot.revision)) {
+						throw new Error("Host 未接受修改，请检查配置或重新载入页面");
+					}
+				},
+			};
 
 			const [busy, setBusy] = React.useState(false);
 			const [notice, setNotice] = React.useState("");
@@ -716,7 +758,6 @@ window.__ModuleLoader__.load({
 			const context = value.context || {};
 			const memory = value.memory || {};
 			const learner = value.learner || {};
-			const live = statusSnapshot.value || {};
 			const liveGroups = Array.isArray(live.groups) ? live.groups : [];
 			const livePrivates = Array.isArray(live.privateChats) ? live.privateChats : [];
 			const characters = Array.isArray(live.characters) ? live.characters : [];
@@ -761,7 +802,7 @@ window.__ModuleLoader__.load({
 				key: path.join("."), label: label, hint: hint, disabled: disabled,
 				overridden: overridden(path), onReset: reset(path),
 			}, control);
-			const section = (title, rows) => h("section", { className: "qgm-section" },
+			const section = (title, rows) => h("section", { key: title, className: "qgm-section" },
 				h("h3", { className: "qgm-section-title" }, title),
 				rows,
 			);
@@ -956,8 +997,9 @@ window.__ModuleLoader__.load({
 						h("span", { className: "qgm-desc" },
 							"让 AI 以群友身份待在 QQ 群里：被 @ 或点名才接话，按角色卡说话，每个群可以单独换角色和模型。"),
 					),
-					h(StatusLine, { status: statusSnapshot.value }),
-					h(IconChevronDownOutline14, {
+					h(StatusLine, { status: live }),
+					h(ChevronDown, {
+						size: 14,
 						className: "qgm-chevron",
 						style: { transform: open ? "rotate(180deg)" : "none" },
 					}),
@@ -997,9 +1039,9 @@ window.__ModuleLoader__.load({
 
 				section("连接方式", [
 					field("模式", ["mode"], h(SelectField, {
-						value: value.mode, disabled: disabled,
+						value: value.mode || "auto", disabled: disabled,
 						options: [
-							{ value: "", label: "自动（按下面的地址推断）" },
+							{ value: "auto", label: "自动（按下面的地址推断）" },
 							{ value: "forward", label: "正向 WS：插件连协议端" },
 							{ value: "reverse", label: "反向 WS：协议端连插件" },
 						],
@@ -1016,15 +1058,14 @@ window.__ModuleLoader__.load({
 						onCommit: set(["listenPort"]),
 					}), "反向模式下插件监听的端口，默认 3001"),
 
-					field("访问令牌", ["accessToken"], h(TextField, {
-						value: value.accessToken, disabled: disabled, secret: true,
-						placeholder: "留空表示不校验",
+					field("访问令牌", ["accessToken"], h(SecretField, {
+						label: "访问令牌", disabled,
 						onCommit: set(["accessToken"]),
 					}), "与 QQ 协议端的 token 保持一致"),
 
 					field("重新连接", ["reloadToken"], h("div", { className: "qgm-inline" },
 						h(Button, {
-							variant: "outline", size: "sm", disabled: busy,
+							variant: "outline", size: "sm", disabled,
 							onClick: () => { set(["reloadToken"])((value.reloadToken || 0) + 1); },
 						}, "重连"),
 					), "改完连接配置后点一下，立即用新配置重连"),
@@ -1041,11 +1082,11 @@ window.__ModuleLoader__.load({
 							{ value: "external", label: "外部手动：协议端由我自己启动" },
 						],
 						onCommit: set(["protocolSide", "mode"]),
-					}), "托管模式下插件负责拉起 / 停止本地协议端；手动模式下插件只连接，不碰进程（可用仓库里的「本地启动 QQ 群友.bat」一键启动）。"),
+					}), "托管模式下插件负责启动和停止本地协议端。手动模式下插件只负责连接。"),
 
 					field("进程状态", ["protocolSide", "status"], h(ProtocolSideStatus, {
 						live: live.protocolSide || {}, mode: (value.protocolSide || {}).mode,
-						busy: busy, onAction: runLauncherAction,
+						busy: disabled, onAction: runLauncherAction,
 					}), "启动 / 停止 / 重启只对托管模式生效；管理台是协议端自己的 Web 界面"),
 
 					field("启动命令", ["protocolSide", "command"], h(TextField, {
@@ -1111,6 +1152,7 @@ window.__ModuleLoader__.load({
 				section("模型配置", [
 					field("模型清单", ["models"], h(ModelPresetsField, {
 						value: value.models, disabled: disabled, providers: providerOptions,
+						onCommit: set(["models"]),
 						defaultProvider: defaultProviderId, catalogOf: catalogOf, onFetch: fetchModels,
 					}), "给常用的「服务商 + 模型」起个名字（服务商就是上面 API 服务商里的 id，或 dsh 自带的 provider）；"
 						+ "点「拉取模型」向服务商要一份模型列表，模型框里就能直接挑，不用手打。"),
@@ -1173,7 +1215,7 @@ window.__ModuleLoader__.load({
 				section("独立 API 服务商", [
 					field("服务商", ["apiProviders"], h(ApiProvidersField, {
 						value: value.apiProviders, disabled: disabled,
-						onCommit: set(["apiProviders"]),
+						set, reset,
 					}), "插件自带 OpenAI / Anthropic 协议客户端，不经过 dsh；用 服务商id/模型名 调用"),
 				]),
 
@@ -1268,12 +1310,9 @@ window.__ModuleLoader__.load({
 						},
 					}), "填了就用它（POST {query}，返回 JSON）；比抓 Bing 稳，但要有这个服务"),
 
-					field("自定义接口密钥", ["web", "customApiKey"], h(TextField, {
-						value: (value.web || {}).customApiKey, disabled: disabled, placeholder: "可选",
-						onCommit: (next) => {
-							if (next.trim() === "") reset(["web", "customApiKey"])();
-							else set(["web", "customApiKey"])(next.trim());
-						},
+					field("自定义接口密钥", ["web", "customApiKey"], h(SecretField, {
+						label: "自定义接口密钥", disabled,
+						onCommit: set(["web", "customApiKey"]),
 					}), "以 Bearer 头发出；用内置 Bing 时留空"),
 
 					note("web-note", "抓网页正文走 SSRF 防护：内网 / 本机地址一律拒绝，重定向每一跳都重新校验。"),
@@ -1619,8 +1658,8 @@ window.__ModuleLoader__.load({
 
 					note("imagegenhint", "模型被 @ 后用 [生图:英文标签] 触发；也能用「.生图 <标签>」直接画。"),
 
-					field("密钥", ["imageGen", "token"], h(TextField, {
-						value: (value.imageGen || {}).token, disabled: disabled, placeholder: "生图密钥…",
+					field("密钥", ["imageGen", "token"], h(SecretField, {
+						label: "生图密钥", disabled,
 						onCommit: set(["imageGen", "token"]),
 					}), "生图服务的密钥；这个要填上，只开开关画不了"),
 
@@ -2053,23 +2092,17 @@ window.__ModuleLoader__.load({
 
 		/** 浏览器半入口。 */
 		function apply(ctx) {
-			const scope = ctx.settingsScope.bind({
-				namespace: NS,
-				decode: (section) => (section !== null && typeof section === "object" && !Array.isArray(section) ? section : undefined),
-			});
-			const statusScope = ctx.settingsScope.bind({
-				namespace: STATUS_NS,
-				decode: (section) => (section !== null && typeof section === "object" && !Array.isArray(section) ? section : undefined),
-			});
-			ctx.slots.inject("settings.plugin.item", () => ctx.slots.register({
-				name: "settings.plugin.item",
-				key: NS,
-				inject: () => ({ scope: scope, statusScope: statusScope }),
+			const form = ctx.configForms.get(NS);
+			const connection = ctx.get("connection");
+			ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
+				name: "plugins.bundle.config",
+				key: "dsh-plugin-qq-groupmate",
+				inject: () => ({ form, connection }),
 			}, QqGroupmateCard));
 		}
 
 		exports.apply = apply;
-		exports.inject = ["slots", "settingsScope"];
+		exports.inject = ["slots", "configForms", "connection"];
 		return module.exports;
 	}
 });

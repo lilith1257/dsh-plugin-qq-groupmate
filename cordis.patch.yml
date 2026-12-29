@@ -5,7 +5,7 @@
 # 主动连到下面的 listenPort 上。
 #
 # 想改默认值：改这个文件（升级时会被覆盖），或改自己 profile 里的 cordis.patch.yml
-# （用户层最后套用，按 id 覆盖整行 config，更稳）。设置页「插件配置」里改的也是用户层。
+# （用户层最后套用，按 id 覆盖整行 config，更稳）。插件详情页的设置也写入用户层。
 
 - insert:
     - id: qq-groupmate
