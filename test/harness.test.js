@@ -38,7 +38,7 @@ async function listen(server) {
 }
 
 // 真实的 DSH profile、配置文件和连接协议。只在回环地址通信，使用临时数据和本地模型。
-async function fixture(t) {
+async function fixture(t, beforeReply) {
     assert.equal(row.name, manifest.name);
     assert.equal(row.id, plugin.NS);
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'qq-groupmate-')));
@@ -97,6 +97,7 @@ async function fixture(t) {
         async listModels(provider) { return ['chat', 'second'].map(id => ({ provider, id, name: id })); }
         async *stream(options) {
             requests.push(options);
+            await beforeReply?.(options);
             yield { type: 'text-delta', index: 0, text: '收到测试消息' };
             yield { type: 'finish', reason: { kind: 'stop' } };
         }
@@ -208,11 +209,12 @@ function localBot(send) {
             : action === 'get_group_member_list' ? [] : { message_id: 100 + sent.length };
         send(JSON.stringify({ echo, status: 'ok', retcode: 0, data }));
     };
-    const message = (type, text) => send(JSON.stringify({
+    const message = (type, text, patch) => send(JSON.stringify({
         post_type: 'message', message_type: type, self_id: 42, user_id: 23,
         group_id: 71, time: Math.floor(Date.now() / 1000), sender: { nickname: 'Tester' },
         message: [...(type === 'group' ? [{ type: 'at', data: { qq: '42' } }] : []),
             { type: 'text', data: { text } }],
+        ...patch,
     }));
     return { sent, receive, message };
 }
@@ -236,7 +238,7 @@ test('reverse WS handles an @mention and private chat, model discovery keeps the
     assert.equal(group.action, 'send_group_msg');
     assert.equal(group.params.group_id, 71);
     assert.match(JSON.stringify(group.params.message), /收到测试消息/);
-    bot.message('private', '这是私聊');
+    bot.message('private', '这是私聊', { sender: undefined });
     const direct = await until(() => bot.sent.find(x => x.action === 'send_private_msg'));
     assert.equal(direct.params.user_id, 23);
     assert.match(JSON.stringify(direct.params.message), /收到测试消息/);
@@ -259,11 +261,140 @@ test('switching to forward WS reconnects with the saved token and new model', as
     }, 'test-only-token');
     await server.listen(0, host);
     t.after(() => server.close());
-    const wsUrl = 'ws://' + host + ':' + server.server.address().port;
+    const origin = 'ws://' + host + ':' + server.server.address().port;
+    const wsUrl = origin + '/bot?access_token=test-only-previous';
     await f.ctx.settings.update(row.id, { mode: 'forward', wsUrl, model: 'second' });
+    assert.doesNotMatch(JSON.stringify(f.form(true)), /test-only-/);
+    assert.equal(f.form(false).value.wsUrl, wsUrl);
+    const status = (await f.call()).value;
+    assert.equal(status.wsOrigin, origin);
+    assert.doesNotMatch(JSON.stringify(status), /test-only-/);
     await until(async () => (await f.call()).value.state === 'connected');
     bot.message('private', '请回答');
     await until(() => bot.sent.length);
     assert.equal(f.requests[0].model, 'second');
     assert.match(JSON.stringify(bot.sent[0].params.message), /收到测试消息/);
+});
+
+test('reverse WS and an in-flight reply survive chat edits, the next request uses the new model', async t => {
+    const gate = Promise.withResolvers();
+    const f = await fixture(t, () => gate.promise);
+    t.after(() => gate.resolve());
+    const socket = new WebSocket('ws://' + host + ':' + f.listenPort + '/?access_token=test-only-token');
+    t.after(() => socket.close());
+    const bot = localBot(text => socket.send(text));
+    socket.addEventListener('message', event => bot.receive(event.data));
+    await once(socket, 'open');
+    await until(async () => (await f.call()).value.self === '42');
+    bot.message('private', '第一条');
+    await until(() => f.requests.length);
+    await f.ctx.settings.update(row.id, {
+        model: 'second', temperature: 0.35, maxTokens: 259,
+        trigger: { ...f.form().value.trigger, cooldownSeconds: 0, privateChat: true },
+    });
+    assert.equal((await f.call()).value.self, '42');
+    assert.equal(f.requests[0].signal.aborted, false);
+    gate.resolve();
+    await until(() => bot.sent.length === 1);
+    await until(async () => (await f.call()).value.privateChats[0]?.messages === 2);
+    bot.message('private', '第二条');
+    await until(() => bot.sent.length === 2);
+    assert.equal(f.requests[0].model, 'chat');
+    assert.equal(f.requests[1].model, 'second');
+    assert.equal(f.requests[1].temperature, 0.35);
+    assert.equal(f.requests[1].maxTokens, 259);
+    assert.match(JSON.stringify(f.requests[1].messages), /第一条/);
+    await f.ctx.settings.update(row.id, { trigger: { ...f.form().value.trigger, privateChat: false } });
+    bot.message('private', '暂停响应');
+    await delay(75);
+    assert.equal(f.requests.length, 2);
+    await f.ctx.settings.update(row.id, { commandPrefix: '!', wsUrl: 'ws://unused.invalid' });
+    assert.equal((await f.call()).value.self, '42');
+    assert.equal(socket.readyState, WebSocket.OPEN);
+    const closed = once(socket, 'close', { signal: AbortSignal.timeout(2500) });
+    await f.ctx.settings.update(row.id, { reloadToken: 1 });
+    await closed;
+    assert.equal((await f.call()).value.self, '');
+});
+
+test('forward WS keeps one login for ordinary edits and reconnects on a token change', async t => {
+    const f = await fixture(t);
+    const logins = [];
+    let bot;
+    const server = new OneBotWebSocketServer((connection, req) => {
+        logins.push(new URL(req.url, 'http://localhost').searchParams.get('access_token'));
+        bot = localBot(text => connection.send(text));
+        connection.onMessage = bot.receive;
+    });
+    await server.listen(0, host);
+    t.after(() => { void server.close(); });
+    const wsUrl = 'ws://' + host + ':' + server.server.address().port;
+    await f.ctx.settings.update(row.id, { mode: 'forward', wsUrl });
+    await until(async () => (await f.call()).value.self === '42');
+    await f.ctx.settings.update(row.id, { models: [{ name: 'fast', provider: 'local', model: 'second' }],
+        modelSlots: { chat: { model: 'fast' } }, listenPort: 3777 });
+    await f.ctx.settings.update(row.id, { commandPrefix: '!', context: { maxTurns: 20, maxChars: 8000 } });
+    assert.equal((await f.call()).value.self, '42');
+    bot.message('private', '使用新模型');
+    await until(() => bot.sent.length);
+    assert.equal(f.requests[0].model, 'second');
+    assert.deepEqual(logins, ['test-only-token']);
+    await f.ctx.settings.update(row.id, { accessToken: 'test-only-next' });
+    await until(async () => logins.length >= 2 && (await f.call()).value.self === '42');
+    assert.deepEqual(logins, ['test-only-token', 'test-only-next']);
+});
+
+test('replacing a component retires its pending reply without closing the shared connection', async t => {
+    const gate = Promise.withResolvers();
+    const f = await fixture(t, () => gate.promise);
+    t.after(() => gate.resolve());
+    const socket = new WebSocket('ws://' + host + ':' + f.listenPort + '/?access_token=test-only-token');
+    t.after(() => socket.close());
+    const bot = localBot(text => socket.send(text));
+    socket.addEventListener('message', event => bot.receive(event.data));
+    await once(socket, 'open');
+    await until(async () => (await f.call()).value.self === '42');
+    bot.message('private', '来自旧组件');
+    await until(() => f.requests.length === 1);
+    await f.ctx.settings.update(row.id, { commandPrefix: '!' });
+    assert.equal(f.requests[0].signal.aborted, true);
+    assert.equal((await f.call()).value.self, '42');
+    gate.resolve();
+    await delay(60);
+    assert.equal(bot.sent.length, 0);
+    bot.message('private', '来自新组件');
+    await until(() => bot.sent.length);
+    assert.equal(bot.sent.length, 1);
+    assert.equal(f.requests.length, 2);
+    assert.equal(socket.readyState, WebSocket.OPEN);
+});
+
+test('a new OneBot session never receives an in-flight reply from the previous socket', async t => {
+    const gate = Promise.withResolvers();
+    const f = await fixture(t, () => gate.promise);
+    t.after(() => gate.resolve());
+    const connect = async () => {
+        const socket = new WebSocket('ws://' + host + ':' + f.listenPort + '/?access_token=test-only-token');
+        t.after(() => socket.close());
+        const bot = localBot(text => socket.send(text));
+        const login = Promise.withResolvers();
+        socket.addEventListener('message', event => {
+            bot.receive(event.data);
+            if (JSON.parse(event.data).action === 'get_login_info') login.resolve();
+        });
+        await once(socket, 'open');
+        await login.promise;
+        return bot;
+    };
+    const first = await connect();
+    first.message('private', '来自旧连接');
+    await until(() => f.requests.length === 1);
+    const next = await connect();
+    gate.resolve();
+    await delay(80);
+    assert.equal(next.sent.length, 0);
+    assert.equal(f.requests[0].signal.aborted, true);
+    next.message('private', '来自新连接');
+    await until(() => next.sent.length === 1);
+    assert.equal(f.requests.length, 2);
 });

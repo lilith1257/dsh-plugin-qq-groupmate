@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-qq-groupmate",
-  "version": "0.3.0",
+  "version": "0.3.3",
   "description": "让 AI 以群友身份接入 QQ 群：OneBot 11 接入、角色卡、独立模型切换、设置页可视化配置",
   "type": "module",
   "main": "lib/index.js",

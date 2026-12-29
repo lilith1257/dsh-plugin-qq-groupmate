@@ -1048,10 +1048,10 @@ window.__ModuleLoader__.load({
 						onCommit: set(["mode"]),
 					}), "正向适合协议端自己开着 WS 服务端（SnowLuma / NapCat 服务端模式）；反向适合协议端支持「WebSocket 客户端」。"),
 
-					field("正向地址", ["wsUrl"], h(TextField, {
-						value: value.wsUrl, disabled: disabled, placeholder: "ws://127.0.0.1:3001",
+					field("正向地址", ["wsUrl"], h(SecretField, {
+						label: "正向地址", disabled, placeholder: live.wsOrigin || "ws://127.0.0.1:3001",
 						onCommit: set(["wsUrl"]),
-					}), "例如 ws://127.0.0.1:3001"),
+					}), "留空保留完整地址。启用正向连接后只显示主机和端口，令牌请填在「访问令牌」里。"),
 
 					field("反向监听", ["listenPort"], h(NumberField, {
 						value: value.listenPort, disabled: disabled,

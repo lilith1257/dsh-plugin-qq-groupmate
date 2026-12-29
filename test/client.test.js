@@ -83,6 +83,9 @@ test('the rc.2 plugin page renders, edits single fields and reports rejected sav
     assert.ok(document.querySelectorAll('.qgm-fold').length > 1);
     const key = document.querySelector('input[aria-label="API Key"]');
     assert.equal(key.type, 'password');
+    const endpoint = document.querySelector('input[aria-label="正向地址"]');
+    assert.equal(endpoint.type, 'password');
+    assert.equal(endpoint.value, '');
     await act(async () => {
         key.focus();
         key.value = 'test-only-input';

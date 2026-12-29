@@ -8,11 +8,17 @@
 
 ## 版本与升级
 
-插件 **0.3.0** 已用 [DeepSeek Harness v0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2) 测试。安装范围为 `>=0.4.0-rc.2 <0.5.0-0`。其他版本尚未实测。
+插件 **0.3.3** 已用 [DeepSeek Harness v0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2) 测试。安装范围为 `>=0.4.0-rc.2 <0.5.0-0`。其他版本尚未实测。
 
 - 配置仍使用 `qq-groupmate` 条目。启动时读取当前 profile 的配置，在插件页保存的修改写入该 profile 的 `cordis.patch.yml`。升级前建议备份 profile 和数据目录。
 - 仍使用老版设置接口的用户可固定到 [插件 0.2.0 的提交](https://github.com/lilith1257/dsh-plugin-qq-groupmate/commit/fd3d91e4cd964863e3daf9291b466dfd397319b7)，安装时在 GitHub 地址末尾加上 `#fd3d91e4cd964863e3daf9291b466dfd397319b7`。
 - 首次打开插件页时核对模型、端口和协议端启动方式。旧版 `settings.yaml` 的导入由 DSH 处理。若先前已导入但当时插件没有加载，请从备份核对并补齐配置。
+
+## 修改设置时的连接行为
+
+- 切换聊天模型、模型预设、温度、最大输出长度、默认角色、群配置、触发条件或名单后，新消息使用新设置。插件会保留当前连接和正在生成的回复。
+- 修改命令前缀、自定义 API 服务商等会重新加载相关业务组件，并取消旧组件正在处理的回复。OneBot 连接保持在线。
+- 切换实际连接模式、修改当前模式的地址或端口、修改访问令牌、点击「重连」时，插件会重新连接。修改未启用模式的地址不会触发重连。
 
 ## 功能
 
@@ -38,6 +44,8 @@ dsh plugin --profile web add github:lilith1257/dsh-plugin-qq-groupmate
 
 这个包声明了 `dsh.bundle`，dsh 会自动把它加入 profile。安装完成后重启 dsh。
 
+已有本地安装包时，可在包所在目录执行 `dsh plugin --profile web add ./dsh-plugin-qq-groupmate-0.3.3.tgz`，再重启对应实例。
+
 更新 / 卸载：
 
 ```bash
@@ -57,7 +65,9 @@ ws://127.0.0.1:3001
 
 如果要走**正向 WS**（插件主动连协议端），先填协议端的 WS 地址，再把 `mode` 改成 `forward`。选 `auto` 时，有地址就用正向，留空则用反向。
 
-两边都能配 `accessToken`，填一致即可；留空表示不校验。
+协议端和插件应填写相同的 `accessToken`。正向地址中如果已有同名令牌，以单独填写的访问令牌为准。正向地址只写入配置，连接状态只显示主机和端口。留空保留原值，切回反向模式后可点「清除」。
+
+反向监听端口暂时被占用时，插件会自动重试，等待间隔最长 30 秒。断线或新的协议端接入时会清除旧账号身份，取消旧连接的待处理请求。旧消息生成中的回复和排队发送的图片不会投递到新连接。连接日志和记忆索引只记录正向地址的协议、主机和端口。
 
 ## 配置
 
@@ -164,7 +174,7 @@ cordis.patch.yml  组合包补丁（默认配置）
 
 ## 本地验证
 
-在源码目录运行以下命令。测试使用 Node.js 24.22.3、DSH 官方 rc.2 包、临时 profile、本机 WebSocket 和模拟模型。设置页在 jsdom 中加载 DSH 的实际 UI 组件。测试不会登录 QQ 或请求真实模型。
+在源码目录运行以下命令。测试使用 Node.js 24.22.3、DSH 官方 rc.2 包、临时 profile、本机 WebSocket 和模拟模型。设置页在 jsdom 中加载 DSH 的实际 UI 组件。测试不会登录 QQ 或请求真实模型。另有用例覆盖端口恢复、连接替换、模型取消、备用模型降级和流式响应结束时的最后一行。
 
 ```bash
 npm install --ignore-scripts
